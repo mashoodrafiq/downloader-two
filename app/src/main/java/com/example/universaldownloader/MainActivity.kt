@@ -1,13 +1,20 @@
 package com.example.universaldownloader
 
 import android.Manifest
+import android.content.ContentUris
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.os.StatFs
+import android.provider.MediaStore
+import android.text.format.Formatter
 import android.webkit.URLUtil
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,6 +23,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.chaquo.python.Python
@@ -28,9 +36,11 @@ import okhttp3.Request
 
 data class Option(val label: String, val selector: String)
 data class Info(val title: String, val options: List<Option>)
+data class Video(val uri: Uri, val name: String, val size: Long)
 
 class MainActivity : ComponentActivity() {
     private var link by mutableStateOf("")
+    private var tab by mutableStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,7 +50,7 @@ class MainActivity : ComponentActivity() {
         else if (Build.VERSION.SDK_INT < 29) ask.launch(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE))
         setContent {
             MaterialTheme(if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                Surface(Modifier.fillMaxSize()) { Screen() }
+                Surface(Modifier.fillMaxSize()) { App() }
             }
         }
     }
@@ -53,6 +63,7 @@ class MainActivity : ComponentActivity() {
     private fun readShare(i: Intent?) {
         i?.getStringExtra(Intent.EXTRA_TEXT)?.let { text ->
             link = Regex("https?://\\S+").find(text)?.value ?: text
+            tab = 0
         }
     }
 
@@ -66,6 +77,80 @@ class MainActivity : ComponentActivity() {
             val type = it.header("Content-Type") ?: ""
             it.isSuccessful && type.isNotEmpty() && !type.startsWith("text/html")
         }
+
+    private fun loadVideos(): List<Video> {
+        val result = mutableListOf<Video>()
+        val base = MediaStore.Files.getContentUri("external")
+        val cols = arrayOf(MediaStore.Files.FileColumns._ID,
+            MediaStore.Files.FileColumns.DISPLAY_NAME, MediaStore.Files.FileColumns.SIZE)
+        contentResolver.query(base, cols, "mime_type LIKE 'video/%'", null,
+            "date_added DESC")?.use { c ->
+            while (c.moveToNext()) {
+                result.add(Video(ContentUris.withAppendedId(base, c.getLong(0)),
+                    c.getString(1) ?: "Video", c.getLong(2)))
+            }
+        }
+        return result
+    }
+
+    @Composable
+    private fun App() {
+        var playing by remember { mutableStateOf<Uri?>(null) }
+        val current = playing
+        if (current != null) {
+            PlayerScreen(current) { playing = null }
+            return
+        }
+        Scaffold(bottomBar = {
+            NavigationBar {
+                listOf("Home", "Videos", "Settings").forEachIndexed { i, name ->
+                    NavigationBarItem(selected = tab == i, onClick = { tab = i },
+                        icon = { Text(listOf("🏠", "🎬", "⚙️")[i]) }, label = { Text(name) })
+                }
+            }
+        }) { padding ->
+            Box(Modifier.padding(padding).fillMaxSize()) {
+                when (tab) {
+                    0 -> Screen()
+                    1 -> Videos { playing = it }
+                    else -> Settings()
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Videos(play: (Uri) -> Unit) {
+        val context = LocalContext.current
+        var videos by remember { mutableStateOf(emptyList<Video>()) }
+        val list by tasks.collectAsState()
+        LaunchedEffect(list.values.map { it.status }) {
+            videos = withContext(Dispatchers.IO) { loadVideos() }
+        }
+        LazyColumn(Modifier.padding(16.dp)) {
+            if (videos.isEmpty()) item { Text("No videos yet") }
+            items(videos) { v ->
+                Column(Modifier.fillMaxWidth().clickable { play(v.uri) }.padding(vertical = 12.dp)) {
+                    Text("▶  ${v.name}")
+                    Text(Formatter.formatFileSize(context, v.size),
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Settings() {
+        val context = LocalContext.current
+        val stat = StatFs(Environment.getExternalStorageDirectory().path)
+        val free = stat.availableBytes
+        val total = stat.totalBytes
+        Column(Modifier.padding(16.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Storage", style = MaterialTheme.typography.titleLarge)
+            LinearProgressIndicator((total - free).toFloat() / total, Modifier.fillMaxWidth())
+            Text(Formatter.formatFileSize(context, free) + " free of " + Formatter.formatFileSize(context, total))
+        }
+    }
 
     @Composable
     private fun Screen() {
@@ -122,7 +207,7 @@ class MainActivity : ComponentActivity() {
                     Python.getInstance().getModule("downloader").callAttr("cancel", t.id)
                     setTask(t.id) { it.copy(status = "Cancelling") }
                 }) { Text("Cancel") }
-                                if (t.status.startsWith("Failed")) TextButton({ tasks.value = tasks.value - t.id }) { Text("Remove") }
+                if (t.status.startsWith("Failed")) TextButton({ tasks.value = tasks.value - t.id }) { Text("Remove") }
             }
         }
     }
