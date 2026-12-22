@@ -1,4 +1,3 @@
-
 package com.example.universaldownloader
 
 import android.Manifest
@@ -30,6 +29,7 @@ import androidx.core.content.ContextCompat
 import com.chaquo.python.Python
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -73,7 +73,15 @@ class MainActivity : ComponentActivity() {
             .putExtra("url", url).putExtra("title", title).putExtra("selector", selector))
     }
 
+    private fun isSocial(url: String): Boolean {
+        val host = Uri.parse(url).host?.lowercase() ?: return false
+        return listOf("facebook.com", "fb.watch", "fb.com", "instagram.com", "snapchat.com",
+            "tiktok.com", "youtube.com", "youtu.be", "twitter.com", "x.com")
+            .any { host == it || host.endsWith(".$it") }
+    }
+
     private fun isDirect(url: String): Boolean =
+        !isSocial(url) &&
         OkHttpClient().newCall(Request.Builder().url(url).head().build()).execute().use {
             val type = it.header("Content-Type") ?: ""
             it.isSuccessful && type.isNotEmpty() && !type.startsWith("text/html")
@@ -222,6 +230,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
             items(list.values.toList().reversed()) { t ->
+                LaunchedEffect(t.id, t.status) {
+                    if (t.status.startsWith("Saved")) {
+                        delay(3000)
+                        tasks.value = tasks.value - t.id
+                    }
+                }
                 Text("${t.name}\n${t.status} ${t.percent}%")
                 LinearProgressIndicator(t.percent / 100f, Modifier.fillMaxWidth())
                 if (t.status == "Downloading") TextButton({
