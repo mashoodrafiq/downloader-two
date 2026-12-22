@@ -1,3 +1,4 @@
+
 package com.example.universaldownloader
 
 import android.Manifest
@@ -122,18 +123,38 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Videos(play: (Uri) -> Unit) {
         val context = LocalContext.current
+        val scope = rememberCoroutineScope()
         var videos by remember { mutableStateOf(emptyList<Video>()) }
+        var status by remember { mutableStateOf("") }
         val list by tasks.collectAsState()
         LaunchedEffect(list.values.map { it.status }) {
             videos = withContext(Dispatchers.IO) { loadVideos() }
         }
+        fun findSubtitle(v: Video) {
+            status = "Searching subtitles..."
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        var found = Subtitles.search(v.name, "ur")
+                        if (found.isEmpty()) found = Subtitles.search(v.name, "en")
+                        if (found.isEmpty()) error("No subtitles found")
+                        Subtitles.download(context, found.first().second, v.name)
+                    }
+                    status = "Subtitle saved to Downloads"
+                } catch (e: Exception) {
+                    status = "Failed: ${e.message}"
+                }
+            }
+        }
         LazyColumn(Modifier.padding(16.dp)) {
+            if (status.isNotEmpty()) item { Text(status) }
             if (videos.isEmpty()) item { Text("No videos yet") }
             items(videos) { v ->
                 Column(Modifier.fillMaxWidth().clickable { play(v.uri) }.padding(vertical = 12.dp)) {
                     Text("▶  ${v.name}")
                     Text(Formatter.formatFileSize(context, v.size),
                         style = MaterialTheme.typography.bodySmall)
+                    TextButton({ findSubtitle(v) }) { Text("Find subtitles") }
                 }
             }
         }
