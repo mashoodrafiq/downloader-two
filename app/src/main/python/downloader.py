@@ -1,10 +1,46 @@
-import glob, json, os
+import glob, html, json, os, re
 import yt_dlp
 
 cancelled = set()
 BASE = {"quiet": True, "no_warnings": True, "noplaylist": True}
 
+def is_snapchat(url):
+    return "snapchat.com" in url.lower()
+
+def find_video(node):
+    if isinstance(node, dict):
+        if node.get("@type") == "VideoObject" and node.get("contentUrl"):
+            return node
+        node = list(node.values())
+    if isinstance(node, list):
+        for child in node:
+            found = find_video(child)
+            if found:
+                return found
+    return None
+
+def snapchat_video(url):
+    with yt_dlp.YoutubeDL(BASE) as y:
+        page = y.urlopen(url).read().decode("utf-8", "replace")
+    pattern = r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>'
+    for block in re.findall(pattern, page, re.S):
+        try:
+            video = find_video(json.loads(block))
+        except ValueError:
+            continue
+        if video:
+            return video["contentUrl"]
+    meta = re.search(r'<meta[^>]*property="og:video(?::secure_url|:url)?"[^>]*content="([^"]+)"', page)
+    if meta:
+        return html.unescape(meta.group(1))
+    raise Exception("No public Snapchat video found on this page")
+
 def get_info(url):
+    if is_snapchat(url):
+        snapchat_video(url)
+        name = url.split("?")[0].rstrip("/").split("/")[-1][:12]
+        return json.dumps({"title": "Snapchat_" + name,
+                           "options": [{"label": "Best available", "selector": "snapchat"}]})
     with yt_dlp.YoutubeDL(BASE) as y:
         info = y.extract_info(url, download=False)
     fm = info.get("formats") or []
@@ -24,7 +60,29 @@ def get_info(url):
         result.append({"label": "Audio only (M4A)", "selector": audio[-1]["format_id"]})
     return json.dumps({"title": info.get("title") or "download", "options": result})
 
+def download_snapchat(url, out_dir, task_id, callback):
+    media = snapchat_video(url)
+    path = os.path.join(out_dir, "snapchat.mp4")
+    with yt_dlp.YoutubeDL(BASE) as y:
+        response = y.urlopen(media)
+        total = int(response.headers.get("Content-Length") or 0)
+        done = 0
+        with open(path, "wb") as out:
+            while True:
+                if task_id in cancelled:
+                    raise Exception("Cancelled")
+                chunk = response.read(65536)
+                if not chunk:
+                    break
+                out.write(chunk)
+                done += len(chunk)
+                if total:
+                    callback.onProgress(int(done * 100 / total))
+
 def download(url, selector, out_dir, task_id, callback):
+    if is_snapchat(url):
+        download_snapchat(url, out_dir, task_id, callback)
+        return json.dumps(glob.glob(os.path.join(out_dir, "*")))
     def hook(d):
         if task_id in cancelled:
             raise Exception("Cancelled")
