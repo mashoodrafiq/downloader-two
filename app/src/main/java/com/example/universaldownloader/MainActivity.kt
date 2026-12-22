@@ -81,7 +81,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isDirect(url: String): Boolean =
-        !isSocial(url) &&
+                !isSocial(url) && !url.contains(".m3u8") &&
         OkHttpClient().newCall(Request.Builder().url(url).head().build()).execute().use {
             val type = it.header("Content-Type") ?: ""
             it.isSuccessful && type.isNotEmpty() && !type.startsWith("text/html")
