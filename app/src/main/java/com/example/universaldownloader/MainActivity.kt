@@ -106,4 +106,23 @@ class MainActivity : ComponentActivity() {
                     OutlinedButton({ link = ""; info = null }) { Text("Clear") }
                     Button({ fetch() }, enabled = !busy && link.isNotBlank()) { Text("Fetch") }
                 }
-                if (busy) LinearProgressIndicator
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
+            }
+            info?.let { (url, data) ->
+                item { Text(data.title, style = MaterialTheme.typography.titleMedium) }
+                items(data.options) { o ->
+                    Button({ start(url, data.title, o.selector) }, Modifier.fillMaxWidth()) { Text(o.label) }
+                }
+            }
+            items(list.values.toList().reversed()) { t ->
+                Text("${t.name}\n${t.status} ${t.percent}%")
+                LinearProgressIndicator(t.percent / 100f, Modifier.fillMaxWidth())
+                if (t.status == "Downloading") TextButton({
+                    Python.getInstance().getModule("downloader").callAttr("cancel", t.id)
+                    setTask(t.id) { it.copy(status = "Cancelling") }
+                }) { Text("Cancel") }
+            }
+        }
+    }
+}
