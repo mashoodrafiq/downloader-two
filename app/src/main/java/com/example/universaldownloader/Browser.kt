@@ -1,17 +1,16 @@
 package com.example.universaldownloader
-import android.os.Message
-import android.widget.Toast
-import androidx.compose.foundation.interaction.*
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+
 import android.content.Context
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Message
 import android.view.ViewGroup
 import android.webkit.*
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -19,6 +18,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -71,8 +72,19 @@ private fun createTab(context: Context, start: String): Tab {
     web.layoutParams = ViewGroup.LayoutParams(-1, -1)
     web.settings.javaScriptEnabled = true
     web.settings.domStorageEnabled = true
+    web.settings.setSupportMultipleWindows(true)
     CookieManager.getInstance().setAcceptCookie(true)
-    web.webChromeClient = WebChromeClient()
+    web.webChromeClient = object : WebChromeClient() {
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            if (!isUserGesture) return false
+            val next = createTab((view.context as MutableContextWrapper).baseContext, "")
+            tabs.add(next)
+            current = tabs.lastIndex
+            (resultMsg.obj as WebView.WebViewTransport).webView = next.web
+            resultMsg.sendToTarget()
+            return true
+        }
+    }
     web.webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val scheme = request.url.scheme
@@ -82,7 +94,13 @@ private fun createTab(context: Context, start: String): Tab {
             val from = view.url?.let { Uri.parse(it) } ?: return false
             val trusted = pageSites + "google.com"
             if (matches(from, trusted) || matches(request.url, trusted)) return false
-            return site(from) != site(request.url)
+            if (site(from) == site(request.url)) return false
+            if (request.hasGesture()) {
+                val base = (view.context as MutableContextWrapper).baseContext
+                tabs.add(createTab(base, request.url.toString()))
+                current = tabs.lastIndex
+            }
+            return true
         }
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -114,7 +132,7 @@ private fun createTab(context: Context, start: String): Tab {
             tab.canBack = view.canGoBack()
         }
     }
-    web.loadUrl(start)
+    if (start.isNotEmpty()) web.loadUrl(start)
     return tab
 }
 
@@ -131,6 +149,22 @@ fun BrowserScreen(onDownload: (String) -> Unit) {
     val tab = tabs[current.coerceIn(0, tabs.lastIndex)]
     var address by remember(tab, tab.url) { mutableStateOf(tab.url) }
     var menu by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val source = remember { MutableInteractionSource() }
+
+    LaunchedEffect(tab) {
+        var last = 0L
+        source.interactions.collect {
+            if (it is PressInteraction.Release) {
+                val now = System.currentTimeMillis()
+                if (now - last < 400) {
+                    clipboard.setText(AnnotatedString(tab.url))
+                    Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+                }
+                last = now
+            }
+        }
+    }
 
     fun newTab() {
         tabs.add(createTab(context, HOME))
@@ -172,6 +206,7 @@ fun BrowserScreen(onDownload: (String) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
             address, { address = it }, Modifier.fillMaxWidth().padding(horizontal = 8.dp), singleLine = true,
+            interactionSource = source,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { open() })
         )
