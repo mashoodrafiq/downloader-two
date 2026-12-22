@@ -13,6 +13,7 @@ COOKIE_SITES = {
     "youtube": (["youtube.com", "youtu.be"], "https://www.youtube.com", ".youtube.com"),
     "instagram": (["instagram.com"], "https://www.instagram.com", ".instagram.com"),
     "facebook": (["facebook.com", "fb.watch"], "https://www.facebook.com", ".facebook.com"),
+    "tiktok": (["tiktok.com"], "https://www.tiktok.com", ".tiktok.com"),
 }
 
 def site_of(url):
