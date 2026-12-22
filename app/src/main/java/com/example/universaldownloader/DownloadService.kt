@@ -52,7 +52,8 @@ class DownloadService : Service() {
                 }
                 setTask(id) { it.copy(percent = 100, status = "Saved to Downloads") }
             } catch (e: Exception) {
-                setTask(id) { it.copy(status = "Failed: ${e.message}") }
+                if (e.message?.contains("Cancelled") == true) tasks.update { it - id }
+                else setTask(id) { it.copy(status = "Failed: ${e.message}") }
             } finally {
                 dir.deleteRecursively()
                 if (--active == 0) {
