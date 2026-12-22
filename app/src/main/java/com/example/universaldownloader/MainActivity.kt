@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
                     Python.getInstance().getModule("downloader").callAttr("cancel", t.id)
                     setTask(t.id) { it.copy(status = "Cancelling") }
                 }) { Text("Cancel") }
+                                if (t.status.startsWith("Failed")) TextButton({ tasks.value = tasks.value - t.id }) { Text("Remove") }
             }
         }
     }
