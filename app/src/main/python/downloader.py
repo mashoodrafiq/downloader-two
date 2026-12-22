@@ -1,4 +1,4 @@
-import glob, html, json, os, re
+import glob, json, os
 import yt_dlp
 from java import jarray, jbyte, jclass
 
@@ -10,56 +10,23 @@ AGENT = ("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 "
 def is_snapchat(url):
     return "snapchat.com" in url.lower()
 
+def snapchat_video(url):
+    app = jclass("com.chaquo.python.Python").getPlatform().getApplication()
+    media = jclass("com.example.universaldownloader.SnapWeb").find(app, url)
+    if not media:
+        raise Exception("No video found on this Snapchat page")
+    return media
+
 def open_url(url):
     conn = jclass("java.net.URL")(url).openConnection()
     conn.setRequestProperty("User-Agent", AGENT)
-    conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
-    conn.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+    conn.setRequestProperty("Referer", "https://www.snapchat.com/")
     conn.setConnectTimeout(20000)
     conn.setReadTimeout(30000)
     code = conn.getResponseCode()
     if code != 200:
-        raise Exception("Snapchat returned error %d" % code)
+        raise Exception("Video server returned error %d" % code)
     return conn
-
-def chunks(conn):
-    stream = conn.getInputStream()
-    buf = jarray(jbyte)(65536)
-    try:
-        while True:
-            n = stream.read(buf)
-            if n < 0:
-                break
-            yield bytes(buf)[:n]
-    finally:
-        stream.close()
-
-def find_video(node):
-    if isinstance(node, dict):
-        if node.get("@type") == "VideoObject" and node.get("contentUrl"):
-            return node
-        node = list(node.values())
-    if isinstance(node, list):
-        for child in node:
-            found = find_video(child)
-            if found:
-                return found
-    return None
-
-def snapchat_video(url):
-    page = b"".join(chunks(open_url(url))).decode("utf-8", "replace")
-    pattern = r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>'
-    for block in re.findall(pattern, page, re.S):
-        try:
-            video = find_video(json.loads(block))
-        except ValueError:
-            continue
-        if video:
-            return video["contentUrl"]
-    meta = re.search(r'<meta[^>]*property="og:video(?::secure_url|:url)?"[^>]*content="([^"]+)"', page)
-    if meta:
-        return html.unescape(meta.group(1))
-    raise Exception("No public Snapchat video found on this page")
 
 def get_info(url):
     if is_snapchat(url):
@@ -89,15 +56,23 @@ def get_info(url):
 def download_snapchat(url, out_dir, task_id, callback):
     conn = open_url(snapchat_video(url))
     total = conn.getContentLength()
+    stream = conn.getInputStream()
+    buf = jarray(jbyte)(65536)
     done = 0
-    with open(os.path.join(out_dir, "snapchat.mp4"), "wb") as out:
-        for chunk in chunks(conn):
-            if task_id in cancelled:
-                raise Exception("Cancelled")
-            out.write(chunk)
-            done += len(chunk)
-            if total > 0:
-                callback.onProgress(int(done * 100 / total))
+    try:
+        with open(os.path.join(out_dir, "snapchat.mp4"), "wb") as out:
+            while True:
+                if task_id in cancelled:
+                    raise Exception("Cancelled")
+                n = stream.read(buf)
+                if n < 0:
+                    break
+                out.write(bytes(buf)[:n])
+                done += n
+                if total > 0:
+                    callback.onProgress(int(done * 100 / total))
+    finally:
+        stream.close()
 
 def download(url, selector, out_dir, task_id, callback):
     if is_snapchat(url):
