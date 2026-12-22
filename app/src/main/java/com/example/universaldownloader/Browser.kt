@@ -38,6 +38,17 @@ private fun matches(url: Uri, list: List<String>): Boolean {
     return list.any { host == it || host.endsWith(".$it") }
 }
 
+private fun site(url: Uri): String {
+    val parts = (url.host?.lowercase() ?: "").split(".")
+    val count = if (parts.size > 2 && parts.last().length == 2 && parts[parts.size - 2].length <= 3) 3 else 2
+    return parts.takeLast(count).joinToString(".")
+}
+
+private fun isVideoPage(url: String): Boolean {
+    if (!matches(Uri.parse(url), pageSites)) return false
+    return listOf("/shorts/", "/watch", "/reel", "/video/", "youtu.be/").any { url.contains(it) }
+}
+
 private class Tab {
     lateinit var web: WebView
     var url by mutableStateOf(HOME)
@@ -61,7 +72,13 @@ private fun createTab(context: Context, start: String): Tab {
     web.webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val scheme = request.url.scheme
-            return (scheme != "https" && scheme != "http") || matches(request.url, adHosts)
+            if (scheme != "https" && scheme != "http") return true
+            if (matches(request.url, adHosts)) return true
+            if (!request.isForMainFrame) return false
+            val from = view.url?.let { Uri.parse(it) } ?: return false
+            val trusted = pageSites + "google.com"
+            if (matches(from, trusted) || matches(request.url, trusted)) return false
+            return site(from) != site(request.url)
         }
 
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -173,7 +190,7 @@ fun BrowserScreen(onDownload: (String) -> Unit) {
             }
             TextButton({ download() }) { Text("⬇") }
         }
-        if (tab.video.isNotEmpty()) {
+        if (tab.video.isNotEmpty() || isVideoPage(tab.url)) {
             Button({ download() }, Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 Text("⬇ Download video")
             }
