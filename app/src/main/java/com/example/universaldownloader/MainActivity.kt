@@ -112,9 +112,9 @@ class MainActivity : ComponentActivity() {
         }
         Scaffold(bottomBar = {
             NavigationBar {
-                listOf("Home", "Videos", "Settings").forEachIndexed { i, name ->
+                listOf("Home", "Videos", "Browser", "Settings").forEachIndexed { i, name ->
                     NavigationBarItem(selected = tab == i, onClick = { tab = i },
-                        icon = { Text(listOf("🏠", "🎬", "⚙️")[i]) }, label = { Text(name) })
+                        icon = { Text(listOf("🏠", "🎬", "🌐", "⚙️")[i]) }, label = { Text(name) })
                 }
             }
         }) { padding ->
@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
                 when (tab) {
                     0 -> Screen()
                     1 -> Videos { playing = it }
+                    2 -> BrowserScreen { url -> link = url; tab = 0 }
                     else -> Settings()
                 }
             }
